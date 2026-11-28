@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Monkey Game Ai VR — WebXR Prototype</title>
+  <style>
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #101820; font-family: system-ui, sans-serif; }
+    canvas { display: block; }
+    #panel { position: fixed; z-index: 5; top: 12px; left: 12px; right: 12px; max-width: 520px; padding: 12px 14px; color: #fff; background: rgba(0,0,0,.72); border: 1px solid rgba(255,255,255,.2); border-radius: 12px; }
+    #panel h1 { margin: 0 0 6px; font-size: 18px; }
+    #panel p { margin: 5px 0; font-size: 13px; line-height: 1.35; }
+    #enter { margin-top: 8px; border: 0; border-radius: 9px; padding: 11px 15px; font-weight: 700; font-size: 15px; color: #102018; background: #9cff75; }
+    #status { color: #c9f7b7; }
+    #hint { color: #ddd; }
+  </style>
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+  </script>
+</head>
+<body>
+  <div id="panel">
+    <h1>🐵 Monkey Game Ai VR</h1>
+    <p>A tiny WebXR forest prototype with tracked VR controllers.</p>
+    <p id="status">Status: checking WebXR support…</p>
+    <p id="hint">In VR: hold a controller grip/trigger and move that hand to push yourself in the opposite direction. This is an early prototype, not full Gorilla Tag physics.</p>
+    <button id="enter">Enter VR</button>
+  </div>
+  <script type="module">
+    import * as THREE from 'three';
+
+    const status = document.getElementById('status');
+    const enterButton = document.getElementById('enter');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x9bd7f5);
+    scene.fog = new THREE.Fog(0x9bd7f5, 18, 75);
+
+    const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 120);
+    const playerRig = new THREE.Group();
+    playerRig.position.set(0, 0, 5);
+    playerRig.add(camera);
+    scene.add(playerRig);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.7));
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.xr.enabled = true;
+    renderer.xr.setReferenceSpaceType('local-floor');
+    document.body.appendChild(renderer.domElement);
+
+    const hemi = new THREE.HemisphereLight(0xdff4ff, 0x52633a, 2.0);
+    scene.add(hemi);
+    const sun = new THREE.DirectionalLight(0xfff1cf, 2.0);
+    sun.position.set(-8, 15, 7);
+    scene.add(sun);
+
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), new THREE.MeshStandardMaterial({ color: 0x4d9a45, roughness: 1 }));
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = -0.03;
+    scene.add(ground);
+
+    // A simple monkey avatar placed in front of the starting position.
+    const monkey = new THREE.Group();
+    const brown = new THREE.MeshStandardMaterial({ color: 0x87502d, roughness: .9 });
+    const tan = new THREE.MeshStandardMaterial({ color: 0xd9ad7c, roughness: .9 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x24170f, roughness: .8 });
+    function sphere(parent, material, pos, scale) {
+      const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), material);
+      mesh.position.set(...pos); mesh.scale.set(...scale); parent.add(mesh); return mesh;
+    }
+    sphere(monkey, brown, [0, 1.05, -1.4], [.38, .48, .3]);
+    sphere(monkey, brown, [0, 1.62, -1.4], [.34, .34, .31]);
+    sphere(monkey, tan, [0, 1.52, -1.12], [.23, .17, .12]);
+    sphere(monkey, dark, [-.12, 1.68, -1.12], [.045, .055, .035]);
+    sphere(monkey, dark, [.12, 1.68, -1.12], [.045, .055, .035]);
+    sphere(monkey, tan, [-.37, 1.65, -1.4], [.12, .14, .1]);
+    sphere(monkey, tan, [.37, 1.65, -1.4], [.12, .14, .1]);
+    const armL = sphere(monkey, brown, [-.48, 1.15, -1.38], [.16, .48, .16]); armL.rotation.z = -.3;
+    const armR = sphere(monkey, brown, [.48, 1.15, -1.38], [.16, .48, .16]); armR.rotation.z = .3;
+    sphere(monkey, brown, [-.12, .57, -1.4], [.17, .36, .18]);
+    sphere(monkey, brown, [.12, .57, -1.4], [.17, .36, .18]);
+    scene.add(monkey);
+
+    // Low-poly trees scattered around the clearing.
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x69452b, roughness: 1 });
+    const leafMats = [0x286b36, 0x347d3b, 0x478d42].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 1 }));
+    function tree(x, z, s = 1) {
+      const group = new THREE.Group(); group.position.set(x, 0, z); group.scale.setScalar(s);
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(.16, .23, 2.1, 7), trunkMat); trunk.position.y = 1.05; group.add(trunk);
+      const crown = new THREE.Mesh(new THREE.ConeGeometry(1.15, 2.5, 7), leafMats[Math.floor(Math.random()*leafMats.length)]); crown.position.y = 2.65; group.add(crown);
+      const crown2 = new THREE.Mesh(new THREE.ConeGeometry(.8, 1.8, 7), leafMats[1]); crown2.position.y = 3.35; group.add(crown2);
+      scene.add(group);
+    }
+    for (let i = 0; i < 44; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = 8 + Math.random() * 28;
+      tree(Math.cos(a) * r, Math.sin(a) * r, .7 + Math.random() * .7);
+    }
+
+    // Controller visuals and simple hand-push movement.
+    const controllers = [];
+    const previous = [new THREE.Vector3(), new THREE.Vector3()];
+    const wasPushing = [false, false];
+    for (let i = 0; i < 2; i++) {
+      const controller = renderer.xr.getController(i);
+      const hand = new THREE.Mesh(new THREE.SphereGeometry(.09, 12, 10), new THREE.MeshStandardMaterial({ color: i === 0 ? 0xffc66d : 0x8ddcff }));
+      controller.add(hand);
+      scene.add(controller);
+      controllers.push(controller);
+    }
+
+    function isPressed(controller) {
+      const input = controller.userData.inputSource;
+      if (!input || !input.gamepad) return false;
+      const buttons = input.gamepad.buttons || [];
+      return !!(buttons[0]?.pressed || buttons[1]?.pressed || buttons[ squeezeIndex(input) ]?.pressed);
+    }
+    function squeezeIndex(input) {
+      // Quest Touch grip is commonly button  squeeze; checking button 1 is a useful fallback.
+      return 1;
+    }
+
+    const clock = new THREE.Clock();
+    renderer.setAnimationLoop(() => {
+      const dt = Math.min(clock.getDelta(), .04);
+      for (let i = 0; i < controllers.length; i++) {
+        const c = controllers[i];
+        const p = new THREE.Vector3(); c.getWorldPosition(p);
+        const pushing = isPressed(c);
+        if (pushing && wasPushing[i]) {
+          const delta = p.clone().sub(previous[i]);
+          // Move opposite the hand motion for a simple push-off effect.
+          playerRig.position.addScaledVector(delta, -2.2);
+        }
+        previous[i].copy(p);
+        wasPushing[i] = pushing;
+      }
+      // Keep the prototype inside the playable forest area.
+      playerRig.position.x = THREE.MathUtils.clamp(playerRig.position.x, -38, 38);
+      playerRig.position.z = THREE.MathUtils.clamp(playerRig.position.z, -38, 38);
+      renderer.render(scene, camera);
+    });
+
+    enterButton.addEventListener('click', async () => {
+      if (!navigator.xr) {
+        status.textContent = 'Status: WebXR is not available here. Open this page in a WebXR-compatible browser on the Quest headset.';
+        return;
+      }
+      try {
+        // Call requestSession directly from this user click so the browser keeps user activation.
+        const sessionPromise = navigator.xr.requestSession('immersive-vr', {
+          requiredFeatures: ['local-floor'],
+          optionalFeatures: ['bounded-floor']
+        });
+        const session = await sessionPromise;
+        await renderer.xr.setSession(session);
+        status.textContent = 'Status: VR session started.';
+      } catch (e) {
+        status.textContent = 'Status: could not start VR — ' + e.message;
+      }
+    });
+
+    if (navigator.xr) {
+      navigator.xr.isSessionSupported('immersive-vr').then(ok => {
+        status.textContent = ok ? 'Status: immersive VR is supported in this browser.' : 'Status: immersive VR not detected. Try opening on the Quest browser.';
+      }).catch(() => status.textContent = 'Status: WebXR check failed.');
+    } else {
+      status.textContent = 'Status: WebXR unavailable in this browser. The 3D preview still works.';
+    }
+
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+    });
+  </script>
+</body>
+</html>
