@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Primate Dark - Stage 1: Arm Locomotion</title>
+<title>Primate Dark - Online</title>
 <style>
 html,body{margin:0;height:100%;background:#06090c;color:#c9d4dc;font:14px/1.4 system-ui,sans-serif;overflow:hidden}
 canvas{display:block}
@@ -32,6 +32,17 @@ input[type=range]{width:100%;margin:2px 0}
   <div id="hud"></div>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// Load PeerJS from the first CDN that answers (some networks and ad blockers block one of them)
+window.__peerReady=new Promise(res=>{
+  const urls=['https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js','https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js','https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js','https://cdn.jsdelivr.net/npm/peerjs@1.5.2/dist/peerjs.min.js'];
+  let i=0;(function next(){
+    if(i>=urls.length){res(null);return}
+    const s=document.createElement('script');s.src=urls[i++];
+    s.onload=()=>res(s.src);s.onerror=()=>{s.remove();next()};document.head.appendChild(s);
+  })();
+});
+</script>
 <script>
 (()=>{
 'use strict';
@@ -304,13 +315,17 @@ function step(dt){
   pose(avLocal);pose(avMirror);updateRemotes(dt);updateListener();netSend(dt);
 }
 
-/* ---------- Multiplayer (room capability) + proximity voice (WebRTC) ---------- */
-const remotes=new Map(),voice={on:false,ctx:null,stream:null,muted:false,pcs:new Map()};
-let net=null,netOff=[],me=null,roomCode='public',sendT=0,mlatch=false,vtxt='';
+/* ---------- Multiplayer + proximity voice: PeerJS (WebRTC), no server of your own ----------
+   Each room has 8 slots with fixed ids "primatedark-<room>-<n>". You claim the first free slot, then
+   connect to every higher slot. Data channels carry poses; media calls carry voice. */
+const remotes=new Map(),voice={on:false,ctx:null,stream:null,out:null,muted:false};
+let peer=null,mySlot=0,roomCode='public',sendT=0,mlatch=false,vtxt='',scanTimer=0,retryT=0,openT=0;const tried={},MAXS=8;
+const PFX=()=>'primatedark-'+roomCode+'-';
 const setNet=m=>{$('#net').textContent=m+(vtxt?' | '+vtxt:'')};
 const r3=a=>a.map(v=>Math.round(v*1000)/1000);
 const nums=(a,n)=>Array.isArray(a)&&a.length===n&&a.every(v=>Number.isFinite(v)&&Math.abs(v)<1e4)?a:null;
-const colorFor=id=>{let h=0;for(const c of id)h=(h*31+c.charCodeAt(0))>>>0;return new THREE.Color().setHSL((h%360)/360,0.7,0.45)};
+const colorFor=id=>{let h=0;for(const c of String(id))h=(h*31+c.charCodeAt(0))>>>0;return new THREE.Color().setHSL((h*47%360)/360,0.7,0.45)};
+const remote=n=>{let r=remotes.get(n);if(!r){r={a:null,c:null,t:null,v:false,conn:null,call:null,pan:null,au:null};remotes.set(n,r)}return r};
 function poseRemote(a,c){
   a.head.position.copy(c.h);a.head.quaternion.copy(c.q);
   _a.set(0,0,-1).applyQuaternion(c.q);
@@ -327,10 +342,10 @@ function poseRemote(a,c){
 function setPos(p,v){if(p.positionX){p.positionX.value=v.x;p.positionY.value=v.y;p.positionZ.value=v.z}else p.setPosition(v.x,v.y,v.z)}
 function updateRemotes(dt){
   const k=Math.min(1,dt*18);
-  for(const [id,r] of remotes){
+  for(const r of remotes.values()){
     if(!r.a||!r.t)continue;const c=r.c,t=r.t;
     c.h.lerp(t.h,k);c.l.lerp(t.l,k);c.r.lerp(t.r,k);c.q.slerp(t.q,k);poseRemote(r.a,c);
-    const st=voice.pcs.get(id);if(st&&st.pan)setPos(st.pan,c.h);
+    if(r.pan)setPos(r.pan,c.h);
   }
 }
 function updateListener(){
@@ -339,91 +354,118 @@ function updateListener(){
   if(L.positionX){L.positionX.value=hp.x;L.positionY.value=hp.y;L.positionZ.value=hp.z;L.forwardX.value=_a.x;L.forwardY.value=_a.y;L.forwardZ.value=_a.z;L.upX.value=_b.x;L.upY.value=_b.y;L.upZ.value=_b.z}
   else{L.setPosition(hp.x,hp.y,hp.z);L.setOrientation(_a.x,_a.y,_a.z,_b.x,_b.y,_b.z)}
 }
+function status(){const n=[...remotes.values()].filter(r=>r.conn&&r.conn.open).length;setNet('Room "'+roomCode+'" (you are #'+mySlot+'): '+(n+1)+' player'+(n?'s':''))}
 function netSend(dt){
-  if(!net)return;sendT+=dt;if(sendT<0.066)return;sendT=0;
+  if(!mySlot)return;sendT+=dt;if(sendT<0.066)return;sendT=0;
   const L=hands.find(h=>h.hand==='left')||hands[0],R=hands.find(h=>h.hand==='right')||hands[1];
-  net.presence({h:r3([hp.x,hp.y,hp.z,camQ.x,camQ.y,camQ.z,camQ.w]),l:r3(L.pos.toArray()),r:r3(R.pos.toArray()),v:voice.on?1:0}).catch(()=>{});
+  const msg={h:r3([hp.x,hp.y,hp.z,camQ.x,camQ.y,camQ.z,camQ.w]),l:r3(L.pos.toArray()),r:r3(R.pos.toArray()),v:voice.on?1:0};
+  for(const r of remotes.values())if(r.conn&&r.conn.open)try{r.conn.send(msg)}catch(e){}
 }
-function dropRemote(id){const r=remotes.get(id);if(r&&r.a)r.a.dispose();remotes.delete(id);endCall(id)}
-function onPeers(ch){
-  const mine=ch.peers.find(p=>p.isMe&&p.sameTab);if(mine)me=mine.peer;
-  const alive=new Set();
-  for(const p of ch.peers){
-    if(p.isMe)continue;alive.add(p.peer);
-    const d=p.presence||{};let r=remotes.get(p.peer);if(!r){r={a:null,c:null,t:null,v:false};remotes.set(p.peer,r)}
-    const h=nums(d.h,7),l=nums(d.l,3),rr=nums(d.r,3);
-    if(h&&l&&rr){
-      r.t={h:new V3(h[0],h[1],h[2]),q:new THREE.Quaternion(h[3],h[4],h[5],h[6]).normalize(),l:new V3(l[0],l[1],l[2]),r:new V3(rr[0],rr[1],rr[2])};
-      if(!r.c)r.c={h:r.t.h.clone(),q:r.t.q.clone(),l:r.t.l.clone(),r:r.t.r.clone(),yaw:0};
-      if(!r.a)r.a=makeAvatar(scene,true,new THREE.MeshLambertMaterial({color:colorFor(p.peer)}));
-    }
-    const v=d.v===1;if(v&&!r.v)endCall(p.peer);r.v=v;     // peer just enabled voice: restart any stale call
-    if(voice.on&&v)ensureCall(p.peer);
+function applyState(n,d){
+  if(!d||typeof d!=='object')return;const r=remote(n);
+  const h=nums(d.h,7),l=nums(d.l,3),rr=nums(d.r,3);
+  if(h&&l&&rr){
+    r.t={h:new V3(h[0],h[1],h[2]),q:new THREE.Quaternion(h[3],h[4],h[5],h[6]).normalize(),l:new V3(l[0],l[1],l[2]),r:new V3(rr[0],rr[1],rr[2])};
+    if(!r.c)r.c={h:r.t.h.clone(),q:r.t.q.clone(),l:r.t.l.clone(),r:r.t.r.clone(),yaw:0};
+    if(!r.a)r.a=makeAvatar(scene,true,new THREE.MeshLambertMaterial({color:colorFor(n)}));
   }
-  for(const k of [...remotes.keys()])if(!alive.has(k))dropRemote(k);
-  setNet('Room "'+roomCode+'": '+(remotes.size+1)+' player'+(remotes.size?'s':''));
+  r.v=d.v===1;maybeCall(n);
 }
-function leaveRoom(){netOff.forEach(f=>f());netOff=[];[...remotes.keys()].forEach(dropRemote);if(net){net.leave().catch(()=>{});net=null}me=null}
+function endCall(r){
+  if(r.call){try{r.call.close()}catch(e){}r.call=null}
+  if(r.au){r.au.srcObject=null;r.au=null}if(r.pan){try{r.pan.disconnect()}catch(e){}r.pan=null}
+}
+function dropRemote(n){
+  const r=remotes.get(n);if(!r)return;endCall(r);
+  if(r.conn){try{r.conn.close()}catch(e){}}if(r.a)r.a.dispose();remotes.delete(n);status();
+}
+function setupConn(n,c){
+  const r=remote(n);if(r.conn&&r.conn!==c){try{r.conn.close()}catch(e){}}r.conn=c;
+  c.on('open',()=>{status();maybeCall(n)});
+  c.on('data',d=>{if(r.conn===c)applyState(n,d)});
+  c.on('close',()=>{if(r.conn===c)dropRemote(n)});
+  c.on('error',()=>{if(r.conn===c)dropRemote(n)});
+}
+function scanSlots(){   // lower slots dial higher ones; retry a missing slot every 8 s
+  if(!peer||!mySlot)return;const now=Date.now();
+  for(let n=mySlot+1;n<=MAXS;n++){
+    const r=remotes.get(n);if(r&&r.conn)continue;
+    if(tried[n]&&now-tried[n]<8000)continue;tried[n]=now;
+    setupConn(n,peer.connect(PFX()+n,{reliable:false,serialization:'json'}));
+  }
+}
+function leaveRoom(){
+  clearInterval(scanTimer);clearTimeout(retryT);clearTimeout(openT);[...remotes.keys()].forEach(dropRemote);
+  if(peer){try{peer.destroy()}catch(e){}peer=null}mySlot=0;for(const k in tried)delete tried[k];
+}
+function claimSlot(n){
+  if(n>MAXS){setNet('Room "'+roomCode+'" is full ('+MAXS+' players). Try another code.');return}
+  const p=new Peer(PFX()+n);peer=p;
+  clearTimeout(openT);openT=setTimeout(()=>{if(peer===p&&!mySlot)setNet('Cannot reach the PeerJS server. A firewall, school or work network, or a VPN may be blocking it.')},12000);
+  p.on('open',()=>{
+    if(p!==peer)return;mySlot=n;status();
+    p.on('connection',c=>{const n2=parseInt(c.peer.slice(PFX().length),10);if(n2>=1&&n2<=MAXS)setupConn(n2,c)});
+    p.on('call',call=>{
+      const n2=parseInt(call.peer.slice(PFX().length),10);
+      if(!voice.on||!(n2>=1&&n2<=MAXS)){call.close();return}
+      call.answer(voice.out);bindCall(n2,call);
+    });
+    scanTimer=setInterval(scanSlots,4000);scanSlots();
+  });
+  p.on('error',e=>{
+    if(p!==peer)return;
+    if(e.type==='unavailable-id'){p.destroy();claimSlot(n+1)}
+    else if(e.type==='peer-unavailable'){}
+    else{
+      setNet('Multiplayer error: '+e.type+(e.message?' ('+String(e.message).slice(0,80)+')':''));
+      if(!mySlot&&e.type!=='invalid-id'){clearTimeout(retryT);retryT=setTimeout(()=>{if(peer===p&&!mySlot){p.destroy();claimSlot(1)}},5000)}
+    }
+  });
+  p.on('disconnected',()=>{if(p===peer&&mySlot){try{p.reconnect()}catch(e){}}});
+}
 async function joinRoom(raw){
-  roomCode=(String(raw||'').toLowerCase().replace(/[^a-z0-9_.-]/g,'-').replace(/^[^a-z0-9]+/,'')||'public').slice(0,24);
+  roomCode=(String(raw||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,24).replace(/-+$/,'')||'public');
   leaveRoom();
-  if(!window.claude||!claude.use){setNet('Multiplayer unavailable here (open the shared artifact link while signed in)');return}
-  setNet('Joining "'+roomCode+'"...');
-  try{
-    const room=await claude.use('room');
-    if(!room){setNet('Multiplayer unavailable: sign in to claude.ai and open the shared link');return}
-    net=await room.join(roomCode);
-  }catch(e){net=null;setNet('Could not join room ('+((e&&e.code)||'error')+')');return}
-  netOff=[net.onPeers(onPeers,()=>setNet('Disconnected from room')),net.on('rtc',onRtc)];
-  setNet('Room "'+roomCode+'" joined');
+  const code=roomCode;
+  if(!window.Peer){
+    setNet('Loading multiplayer library...');await window.__peerReady;
+    if(code!==roomCode)return;
+    if(!window.Peer){setNet('Could not load PeerJS from any CDN (jsDelivr, unpkg, cdnjs). Check your connection, ad blocker or network filter.');return}
+  }
+  setNet('Joining "'+roomCode+'"...');claimSlot(1);
 }
-/* Voice: audio-only WebRTC mesh. Signaling rides on room events; audio is 3D-positioned at each speaker's head. */
-const ICE={iceServers:[{urls:'stun:stun.l.google.com:19302'}]};
-const sig=(to,o)=>{if(net)net.emit('rtc',Object.assign({to},o)).catch(()=>{})};
+/* Voice */
 function toggleMute(){
   if(!voice.stream)return;voice.muted=!voice.muted;
   voice.stream.getAudioTracks().forEach(t=>t.enabled=!voice.muted);
   $('#mute').textContent=voice.muted?'Unmute':'Mute';
 }
-function attach(st,stream){
+function attach(r,stream){
+  endCall({call:null,au:r.au,pan:r.pan});
   const au=new Audio();au.srcObject=stream;au.muted=true;au.play().catch(()=>{});   // Chrome only flows remote audio once an element holds it
   const pan=voice.ctx.createPanner();pan.panningModel='HRTF';pan.distanceModel='inverse';pan.refDistance=1.5;pan.rolloffFactor=1.2;pan.maxDistance=80;
-  voice.ctx.createMediaStreamSource(stream).connect(pan);pan.connect(voice.ctx.destination);st.pan=pan;st.au=au;
+  voice.ctx.createMediaStreamSource(stream).connect(pan);pan.connect(voice.ctx.destination);r.pan=pan;r.au=au;
 }
-function endCall(id){
-  const st=voice.pcs.get(id);if(!st)return;voice.pcs.delete(id);
-  try{st.pc.close()}catch(e){}if(st.au)st.au.srcObject=null;if(st.pan)try{st.pan.disconnect()}catch(e){}
+function bindCall(n,call){
+  const r=remote(n);if(r.call&&r.call!==call){try{r.call.close()}catch(e){}}r.call=call;
+  call.on('stream',st=>attach(r,st));
+  call.on('close',()=>{if(r.call===call)endCall(r)});call.on('error',()=>{if(r.call===call)endCall(r)});
 }
-function ensureCall(id){
-  let st=voice.pcs.get(id);if(st||!me||!net)return st;
-  const pc=new RTCPeerConnection(ICE);st={pc,pan:null,au:null,pending:[]};voice.pcs.set(id,st);
-  if(voice.stream)voice.stream.getTracks().forEach(t=>pc.addTrack(t,voice.stream));else pc.addTransceiver('audio',{direction:'recvonly'});
-  pc.onicecandidate=e=>{if(e.candidate)sig(id,{c:e.candidate.toJSON()})};
-  pc.ontrack=e=>attach(st,e.streams[0]||new MediaStream([e.track]));
-  pc.onconnectionstatechange=()=>{if(pc.connectionState==='failed'||pc.connectionState==='closed')endCall(id)};
-  if(me<id)pc.createOffer().then(o=>pc.setLocalDescription(o)).then(()=>sig(id,{d:pc.localDescription.toJSON()})).catch(()=>endCall(id));
-  return st;
-}
-async function onRtc(m){
-  const d=m.data;if(!voice.on||m.isMe||!d||d.to!==me)return;
-  const st=ensureCall(m.peer);if(!st)return;const pc=st.pc;
-  try{
-    if(d.d){
-      await pc.setRemoteDescription(d.d);
-      while(st.pending.length)await pc.addIceCandidate(st.pending.shift());
-      if(d.d.type==='offer'){await pc.setLocalDescription(await pc.createAnswer());sig(m.peer,{d:pc.localDescription.toJSON()})}
-    }else if(d.c){if(pc.remoteDescription)await pc.addIceCandidate(d.c);else st.pending.push(d.c)}
-  }catch(e){}
+function maybeCall(n){
+  const r=remotes.get(n);
+  if(!voice.on||!peer||!r||!r.v||r.call||!(mySlot<n)||!r.conn||!r.conn.open)return;
+  bindCall(n,peer.call(PFX()+n,voice.out));
 }
 async function startVoice(){
   if(voice.on)return;$('#voice').disabled=true;
   const AC=window.AudioContext||window.webkitAudioContext;
-  if(!AC||!window.RTCPeerConnection){vtxt='voice not supported';setNet('');return}
+  if(!AC){vtxt='voice not supported';setNet('');return}
   voice.ctx=new AC();if(voice.ctx.resume)voice.ctx.resume();
-  try{voice.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});vtxt='voice on, mic live';$('#mute').disabled=false}
-  catch(e){voice.stream=null;vtxt='voice on, listen only (mic blocked)'}
+  try{voice.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});voice.out=voice.stream;vtxt='voice on, mic live';$('#mute').disabled=false}
+  catch(e){voice.stream=null;voice.out=voice.ctx.createMediaStreamDestination().stream;vtxt='voice on, listen only (mic blocked)'}
   voice.on=true;$('#voice').textContent='Voice on';
-  if(net){setNet('Room "'+roomCode+'": '+(remotes.size+1)+' player'+(remotes.size?'s':''));net.peers().forEach(p=>{if(!p.isMe&&p.presence&&p.presence.v===1)ensureCall(p.peer)})}
+  if(mySlot)status();else setNet('');
+  for(const n of remotes.keys())maybeCall(n);
 }
 $('#voice').onclick=startVoice;$('#mute').onclick=toggleMute;$('#join').onclick=()=>joinRoom($('#code').value);
 addEventListener('load',()=>joinRoom($('#code').value));
