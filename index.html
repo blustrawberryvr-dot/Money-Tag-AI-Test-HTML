@@ -594,7 +594,7 @@ setHat(avLocal,myHat);setHat(avMirror,myHat);
 HATS.slice(0,4).forEach((n,i)=>BTN.push({x:16+i*124,y:242,w:116,h:50,label:n,small:1,on:()=>myHat===i,act:()=>setMyHat(i)}));
 
 /* ---- Owner check: only a salted PBKDF2 hash of the code is stored here, never the code itself ---- */
-const OWN_SALT='1d474681e8d82557831b6fc99829b737',OWN_HASH='440fd1ad5b707a85567438e6b8125cebe0a9d59e69800d82a74bd3762a1fe011',OWN_ITER=300000;
+const OWN_SALT='6d84c2966e365ad16796986d9d80b1f0',OWN_HASH='6e11be3b4df29aaf17e1156abfa38331f4c25b70ddb6843a506fbf6d6736be41',OWN_ITER=300000;
 const hexToBytes=h=>Uint8Array.from(h.match(/../g),b=>parseInt(b,16));
 async function ownerCheck(pw){
   try{
@@ -604,11 +604,11 @@ async function ownerCheck(pw){
   }catch(e){return false}
 }
 const VENT={pad:'',msg:'',lockUntil:0,busy:false,fails:0};
-function ventKey(d){if(!VENT.busy&&VENT.pad.length<12){VENT.pad+=d;VENT.msg=''}}
+function ventKey(d){if(!VENT.busy&&VENT.pad.length<5){VENT.pad+=d;VENT.msg=''}}
 function ventSubmit(){
   if(VENT.busy)return;
   if(Date.now()<VENT.lockUntil){VENT.msg='LOCKED - WAIT';return}
-  if(VENT.pad.length!==12){VENT.msg='ENTER 12 DIGITS';return}
+  if(VENT.pad.length!==5){VENT.msg='ENTER 5 DIGITS';return}
   VENT.busy=true;VENT.msg='CHECKING...';const pw=VENT.pad;
   ownerCheck(pw).then(ok=>{
     VENT.busy=false;VENT.pad='';
