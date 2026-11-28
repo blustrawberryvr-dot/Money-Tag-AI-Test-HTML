@@ -24,6 +24,9 @@ input[type=range]{width:100%;margin:2px 0}
   <h1>Primate Dark</h1>
   <p>Stage 1: arm-swing movement. Set your values here, then enter VR.</p>
   <button id="vr" disabled>Checking VR...</button><button id="desk">Desktop test</button>
+  <div style="margin:4px 0 8px"><input id="code" value="public" maxlength="24" aria-label="Room code" style="width:110px;padding:7px;background:#16222b;color:#e8eef2;border:1px solid #3b5566;border-radius:4px"><button id="join" style="margin-left:6px">Join room</button></div>
+  <button id="voice">Voice chat</button><button id="mute" disabled>Mute</button>
+  <div id="net" style="color:#8da0ad;font-size:12px">Multiplayer: connecting...</div>
   <div id="sliders"></div>
   <button id="reset" style="margin-top:12px">Reset settings</button>
   <div id="hud"></div>
@@ -117,19 +120,21 @@ meshes.forEach(m=>mirrorRoot.add(m.clone()));
 const MT={red:new THREE.MeshLambertMaterial({color:0xc42a32}),face:new THREE.MeshLambertMaterial({color:0xd6d9db}),
   chest:new THREE.MeshLambertMaterial({color:0xb4b8ba}),dark:new THREE.MeshBasicMaterial({color:0x101114})};
 const SPH=new THREE.SphereGeometry(1,10,8);
+const FING=new THREE.CylinderGeometry(0.012,0.02,0.1,6);FING.rotateX(Math.PI/2);FING.translate(0,0,0.05);
 const ARM=new THREE.CylinderGeometry(0.06,0.085,1,8);ARM.rotateX(Math.PI/2);ARM.translate(0,0,0.5); // z 0..1, thick end at shoulder
 function blob(p,m,x,y,z,sx,sy,sz){const b=new THREE.Mesh(SPH,m);b.position.set(x,y,z);b.scale.set(sx,sy,sz);p.add(b)}
-function makeAvatar(root,showHead){
+function makeAvatar(root,showHead,red){const R=red||MT.red;
   const a={torso:new THREE.Group(),head:new THREE.Group(),arms:[],hands:[]};
-  blob(a.torso,MT.red,0,0,0,0.2,0.27,0.15);blob(a.torso,MT.chest,0,0,-0.1,0.13,0.18,0.07);
-  blob(a.head,MT.red,0,0,0,0.15,0.16,0.16);blob(a.head,MT.face,0,-0.01,-0.1,0.105,0.115,0.07);
+  blob(a.torso,R,0,0,0,0.2,0.27,0.15);blob(a.torso,MT.chest,0,0,-0.1,0.13,0.18,0.07);
+  blob(a.head,R,0,0,0,0.15,0.16,0.16);blob(a.head,MT.face,0,-0.01,-0.1,0.105,0.115,0.07);
   [-1,1].forEach(s=>{blob(a.head,MT.dark,s*0.045,0.015,-0.155,0.03,0.034,0.02);blob(a.head,MT.face,s*0.155,0,0,0.035,0.05,0.025)});
   blob(a.head,MT.dark,0,-0.04,-0.17,0.025,0.015,0.01);
   a.head.visible=showHead;root.add(a.torso,a.head);
   for(let i=0;i<2;i++){
-    const arm=new THREE.Mesh(ARM,MT.red);const hand=new THREE.Group();blob(hand,MT.red,0,0,0,0.065,0.05,0.09);
+    const arm=new THREE.Mesh(ARM,R);const hand=new THREE.Group();blob(hand,R,0,0,0,0.06,0.035,0.06);for(let f=-1;f<=1;f++){const fg=new THREE.Group();fg.add(new THREE.Mesh(FING,R));blob(fg,MT.face,0,0,0.1,0.014,0.014,0.014);fg.position.set(f*0.035,0,0.045);fg.rotation.y=f*0.3;fg.rotation.x=0.15;hand.add(fg)}  // 3 fingers
     a.arms.push(arm);a.hands.push(hand);root.add(arm,hand);
   }
+  a.dispose=()=>root.remove(a.torso,a.head,...a.arms,...a.hands);
   return a;
 }
 const avLocal=makeAvatar(scene,false),avMirror=makeAvatar(mirrorRoot,true);   // you don't see your own head
@@ -142,7 +147,7 @@ function pose(a){
     _a.set(s*0.3,-0.3,0.04).applyQuaternion(_yq).add(hp);               // shoulder
     _b.copy(h.pos).sub(_a);const len=_b.length()||1e-3;
     const arm=a.arms[i];arm.position.copy(_a);arm.quaternion.setFromUnitVectors(_Z,_b.multiplyScalar(1/len));arm.scale.set(1,1,len);
-    a.hands[i].position.copy(h.pos);
+    a.hands[i].position.copy(h.pos);a.hands[i].quaternion.copy(arm.quaternion);
   });
 }
 
@@ -219,6 +224,8 @@ function step(dt){
   shift.set(0,0,0);
 
   if(xr){
+    const lh=hands.find(h=>h.hand==='left');
+    if(lh&&lh.gp&&lh.gp.buttons[4]){const p=lh.gp.buttons[4].pressed;if(p&&!mlatch)toggleMute();mlatch=p}   // X button = mute
     const rh=hands.find(h=>h.hand==='right');
     if(rh&&rh.gp&&rh.gp.axes.length>=4){
       const x=rh.gp.axes[2];
@@ -294,8 +301,132 @@ function step(dt){
     if(xr&&h.on){rig.localToWorld(_w.copy(h.ctrl.position));const c=probe(_w,S.handR);if(c)_w.addScaledVector(c.n,c.pen);h.pos.copy(_w)}
     else h.pos.set((i?1:-1)*0.38,-0.75,-0.35).applyQuaternion(_yq).add(hp);
   });
-  pose(avLocal);pose(avMirror);
+  pose(avLocal);pose(avMirror);updateRemotes(dt);updateListener();netSend(dt);
 }
+
+/* ---------- Multiplayer (room capability) + proximity voice (WebRTC) ---------- */
+const remotes=new Map(),voice={on:false,ctx:null,stream:null,muted:false,pcs:new Map()};
+let net=null,netOff=[],me=null,roomCode='public',sendT=0,mlatch=false,vtxt='';
+const setNet=m=>{$('#net').textContent=m+(vtxt?' | '+vtxt:'')};
+const r3=a=>a.map(v=>Math.round(v*1000)/1000);
+const nums=(a,n)=>Array.isArray(a)&&a.length===n&&a.every(v=>Number.isFinite(v)&&Math.abs(v)<1e4)?a:null;
+const colorFor=id=>{let h=0;for(const c of id)h=(h*31+c.charCodeAt(0))>>>0;return new THREE.Color().setHSL((h%360)/360,0.7,0.45)};
+function poseRemote(a,c){
+  a.head.position.copy(c.h);a.head.quaternion.copy(c.q);
+  _a.set(0,0,-1).applyQuaternion(c.q);
+  if(_a.x*_a.x+_a.z*_a.z>0.04)c.yaw=Math.atan2(-_a.x,-_a.z);
+  _yq.setFromAxisAngle(_Y,c.yaw);
+  a.torso.position.set(0,-0.42,0.06).applyQuaternion(_yq).add(c.h);a.torso.quaternion.copy(_yq);
+  [c.l,c.r].forEach((hand,i)=>{
+    _a.set((i?1:-1)*0.3,-0.3,0.04).applyQuaternion(_yq).add(c.h);
+    _b.copy(hand).sub(_a);const len=_b.length()||1e-3,arm=a.arms[i];
+    arm.position.copy(_a);arm.quaternion.setFromUnitVectors(_Z,_b.multiplyScalar(1/len));arm.scale.set(1,1,len);
+    a.hands[i].position.copy(hand);a.hands[i].quaternion.copy(arm.quaternion);
+  });
+}
+function setPos(p,v){if(p.positionX){p.positionX.value=v.x;p.positionY.value=v.y;p.positionZ.value=v.z}else p.setPosition(v.x,v.y,v.z)}
+function updateRemotes(dt){
+  const k=Math.min(1,dt*18);
+  for(const [id,r] of remotes){
+    if(!r.a||!r.t)continue;const c=r.c,t=r.t;
+    c.h.lerp(t.h,k);c.l.lerp(t.l,k);c.r.lerp(t.r,k);c.q.slerp(t.q,k);poseRemote(r.a,c);
+    const st=voice.pcs.get(id);if(st&&st.pan)setPos(st.pan,c.h);
+  }
+}
+function updateListener(){
+  if(!voice.on)return;const L=voice.ctx.listener;
+  _a.set(0,0,-1).applyQuaternion(camQ);_b.set(0,1,0).applyQuaternion(camQ);
+  if(L.positionX){L.positionX.value=hp.x;L.positionY.value=hp.y;L.positionZ.value=hp.z;L.forwardX.value=_a.x;L.forwardY.value=_a.y;L.forwardZ.value=_a.z;L.upX.value=_b.x;L.upY.value=_b.y;L.upZ.value=_b.z}
+  else{L.setPosition(hp.x,hp.y,hp.z);L.setOrientation(_a.x,_a.y,_a.z,_b.x,_b.y,_b.z)}
+}
+function netSend(dt){
+  if(!net)return;sendT+=dt;if(sendT<0.066)return;sendT=0;
+  const L=hands.find(h=>h.hand==='left')||hands[0],R=hands.find(h=>h.hand==='right')||hands[1];
+  net.presence({h:r3([hp.x,hp.y,hp.z,camQ.x,camQ.y,camQ.z,camQ.w]),l:r3(L.pos.toArray()),r:r3(R.pos.toArray()),v:voice.on?1:0}).catch(()=>{});
+}
+function dropRemote(id){const r=remotes.get(id);if(r&&r.a)r.a.dispose();remotes.delete(id);endCall(id)}
+function onPeers(ch){
+  const mine=ch.peers.find(p=>p.isMe&&p.sameTab);if(mine)me=mine.peer;
+  const alive=new Set();
+  for(const p of ch.peers){
+    if(p.isMe)continue;alive.add(p.peer);
+    const d=p.presence||{};let r=remotes.get(p.peer);if(!r){r={a:null,c:null,t:null,v:false};remotes.set(p.peer,r)}
+    const h=nums(d.h,7),l=nums(d.l,3),rr=nums(d.r,3);
+    if(h&&l&&rr){
+      r.t={h:new V3(h[0],h[1],h[2]),q:new THREE.Quaternion(h[3],h[4],h[5],h[6]).normalize(),l:new V3(l[0],l[1],l[2]),r:new V3(rr[0],rr[1],rr[2])};
+      if(!r.c)r.c={h:r.t.h.clone(),q:r.t.q.clone(),l:r.t.l.clone(),r:r.t.r.clone(),yaw:0};
+      if(!r.a)r.a=makeAvatar(scene,true,new THREE.MeshLambertMaterial({color:colorFor(p.peer)}));
+    }
+    const v=d.v===1;if(v&&!r.v)endCall(p.peer);r.v=v;     // peer just enabled voice: restart any stale call
+    if(voice.on&&v)ensureCall(p.peer);
+  }
+  for(const k of [...remotes.keys()])if(!alive.has(k))dropRemote(k);
+  setNet('Room "'+roomCode+'": '+(remotes.size+1)+' player'+(remotes.size?'s':''));
+}
+function leaveRoom(){netOff.forEach(f=>f());netOff=[];[...remotes.keys()].forEach(dropRemote);if(net){net.leave().catch(()=>{});net=null}me=null}
+async function joinRoom(raw){
+  roomCode=(String(raw||'').toLowerCase().replace(/[^a-z0-9_.-]/g,'-').replace(/^[^a-z0-9]+/,'')||'public').slice(0,24);
+  leaveRoom();
+  if(!window.claude||!claude.use){setNet('Multiplayer unavailable here (open the shared artifact link while signed in)');return}
+  setNet('Joining "'+roomCode+'"...');
+  try{
+    const room=await claude.use('room');
+    if(!room){setNet('Multiplayer unavailable: sign in to claude.ai and open the shared link');return}
+    net=await room.join(roomCode);
+  }catch(e){net=null;setNet('Could not join room ('+((e&&e.code)||'error')+')');return}
+  netOff=[net.onPeers(onPeers,()=>setNet('Disconnected from room')),net.on('rtc',onRtc)];
+  setNet('Room "'+roomCode+'" joined');
+}
+/* Voice: audio-only WebRTC mesh. Signaling rides on room events; audio is 3D-positioned at each speaker's head. */
+const ICE={iceServers:[{urls:'stun:stun.l.google.com:19302'}]};
+const sig=(to,o)=>{if(net)net.emit('rtc',Object.assign({to},o)).catch(()=>{})};
+function toggleMute(){
+  if(!voice.stream)return;voice.muted=!voice.muted;
+  voice.stream.getAudioTracks().forEach(t=>t.enabled=!voice.muted);
+  $('#mute').textContent=voice.muted?'Unmute':'Mute';
+}
+function attach(st,stream){
+  const au=new Audio();au.srcObject=stream;au.muted=true;au.play().catch(()=>{});   // Chrome only flows remote audio once an element holds it
+  const pan=voice.ctx.createPanner();pan.panningModel='HRTF';pan.distanceModel='inverse';pan.refDistance=1.5;pan.rolloffFactor=1.2;pan.maxDistance=80;
+  voice.ctx.createMediaStreamSource(stream).connect(pan);pan.connect(voice.ctx.destination);st.pan=pan;st.au=au;
+}
+function endCall(id){
+  const st=voice.pcs.get(id);if(!st)return;voice.pcs.delete(id);
+  try{st.pc.close()}catch(e){}if(st.au)st.au.srcObject=null;if(st.pan)try{st.pan.disconnect()}catch(e){}
+}
+function ensureCall(id){
+  let st=voice.pcs.get(id);if(st||!me||!net)return st;
+  const pc=new RTCPeerConnection(ICE);st={pc,pan:null,au:null,pending:[]};voice.pcs.set(id,st);
+  if(voice.stream)voice.stream.getTracks().forEach(t=>pc.addTrack(t,voice.stream));else pc.addTransceiver('audio',{direction:'recvonly'});
+  pc.onicecandidate=e=>{if(e.candidate)sig(id,{c:e.candidate.toJSON()})};
+  pc.ontrack=e=>attach(st,e.streams[0]||new MediaStream([e.track]));
+  pc.onconnectionstatechange=()=>{if(pc.connectionState==='failed'||pc.connectionState==='closed')endCall(id)};
+  if(me<id)pc.createOffer().then(o=>pc.setLocalDescription(o)).then(()=>sig(id,{d:pc.localDescription.toJSON()})).catch(()=>endCall(id));
+  return st;
+}
+async function onRtc(m){
+  const d=m.data;if(!voice.on||m.isMe||!d||d.to!==me)return;
+  const st=ensureCall(m.peer);if(!st)return;const pc=st.pc;
+  try{
+    if(d.d){
+      await pc.setRemoteDescription(d.d);
+      while(st.pending.length)await pc.addIceCandidate(st.pending.shift());
+      if(d.d.type==='offer'){await pc.setLocalDescription(await pc.createAnswer());sig(m.peer,{d:pc.localDescription.toJSON()})}
+    }else if(d.c){if(pc.remoteDescription)await pc.addIceCandidate(d.c);else st.pending.push(d.c)}
+  }catch(e){}
+}
+async function startVoice(){
+  if(voice.on)return;$('#voice').disabled=true;
+  const AC=window.AudioContext||window.webkitAudioContext;
+  if(!AC||!window.RTCPeerConnection){vtxt='voice not supported';setNet('');return}
+  voice.ctx=new AC();if(voice.ctx.resume)voice.ctx.resume();
+  try{voice.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});vtxt='voice on, mic live';$('#mute').disabled=false}
+  catch(e){voice.stream=null;vtxt='voice on, listen only (mic blocked)'}
+  voice.on=true;$('#voice').textContent='Voice on';
+  if(net){setNet('Room "'+roomCode+'": '+(remotes.size+1)+' player'+(remotes.size?'s':''));net.peers().forEach(p=>{if(!p.isMe&&p.presence&&p.presence.v===1)ensureCall(p.peer)})}
+}
+$('#voice').onclick=startVoice;$('#mute').onclick=toggleMute;$('#join').onclick=()=>joinRoom($('#code').value);
+addEventListener('load',()=>joinRoom($('#code').value));
 
 /* ---------- Main loop ---------- */
 let last=0,n=0;const hud=$('#hud');
