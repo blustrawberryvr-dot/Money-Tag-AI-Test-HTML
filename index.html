@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Primate Dark - Online</title>
+<title>Primate Dark - Monster Tag (Open XR)</title>
 <style>
 html,body{margin:0;height:100%;background:#06090c;color:#c9d4dc;font:14px/1.4 system-ui,sans-serif;overflow:hidden}
 canvas{display:block}
@@ -22,7 +22,7 @@ input[type=range]{width:100%;margin:2px 0}
 <body>
 <div id="ui">
   <h1>Primate Dark</h1>
-  <p>Stage 1: arm-swing movement. Set your values here, then enter VR.</p>
+  <p>Open XR Gorilla Tag fan game. Arm-swing locomotion. In Horror map one player can become the Monster (hunter); otherwise AI. Use the in-world computer.</p>
   <button id="vr" disabled>Checking VR...</button><button id="desk">Desktop test</button>
   <div style="margin:4px 0 8px"><input id="code" value="public" maxlength="24" aria-label="Room code" style="width:110px;padding:7px;background:#16222b;color:#e8eef2;border:1px solid #3b5566;border-radius:4px"><button id="join" style="margin-left:6px">Join room</button></div>
   <button id="voice">Voice chat</button><button id="mute" disabled>Mute</button>
@@ -325,12 +325,21 @@ function step(dt){
    connect to every higher slot. Data channels carry poses; media calls carry voice. */
 const remotes=new Map(),voice={on:false,ctx:null,stream:null,out:null,muted:false};
 let peer=null,mySlot=0,roomCode='public',sendT=0,mlatch=false,vtxt='',scanTimer=0,retryT=0,openT=0;const tried={},MAXS=8;
+let isMonster=false; // local player claims the monster role (hunter)
+function getMonsterSlot(){
+  let best=0;
+  if(isMonster&&mySlot)best=mySlot;
+  for(const [n,r] of remotes)if(r.isMonster&&r.conn&&r.conn.open&&(best===0||n<best))best=n;
+  return best;
+}
+function hasPlayerMonster(){return getMonsterSlot()>0;}
+function localControlsMonster(){return getMonsterSlot()===mySlot&&mySlot>0;}
 const PFX=()=>'primatedark-'+roomCode+'-';
 const setNet=m=>{$('#net').textContent=m+(vtxt?' | '+vtxt:'')};
 const r3=a=>a.map(v=>Math.round(v*1000)/1000);
 const nums=(a,n)=>Array.isArray(a)&&a.length===n&&a.every(v=>Number.isFinite(v)&&Math.abs(v)<1e4)?a:null;
 const colorFor=id=>{let h=0;for(const c of String(id))h=(h*31+c.charCodeAt(0))>>>0;return new THREE.Color().setHSL((h*47%360)/360,0.7,0.45)};
-const remote=n=>{let r=remotes.get(n);if(!r){r={a:null,c:null,t:null,v:false,conn:null,call:null,pan:null,au:null};remotes.set(n,r)}return r};
+const remote=n=>{let r=remotes.get(n);if(!r){r={a:null,c:null,t:null,v:false,isMonster:false,conn:null,call:null,pan:null,au:null};remotes.set(n,r)}return r};
 function poseRemote(a,c){
   a.head.position.copy(c.h);a.head.quaternion.copy(c.q);
   _a.set(0,0,-1).applyQuaternion(c.q);
@@ -359,11 +368,16 @@ function updateListener(){
   if(L.positionX){L.positionX.value=hp.x;L.positionY.value=hp.y;L.positionZ.value=hp.z;L.forwardX.value=_a.x;L.forwardY.value=_a.y;L.forwardZ.value=_a.z;L.upX.value=_b.x;L.upY.value=_b.y;L.upZ.value=_b.z}
   else{L.setPosition(hp.x,hp.y,hp.z);L.setOrientation(_a.x,_a.y,_a.z,_b.x,_b.y,_b.z)}
 }
-function status(){const n=[...remotes.values()].filter(r=>r.conn&&r.conn.open).length;setNet('Room "'+roomCode+'" (you are #'+mySlot+'): '+(n+1)+' player'+(n?'s':''))}
+function status(){
+  const n=[...remotes.values()].filter(r=>r.conn&&r.conn.open).length;
+  const ms=getMonsterSlot();
+  let extra=ms?(ms===mySlot?' | YOU are the MONSTER':' | Monster is player #'+ms):' | AI monster (or claim the role)';
+  setNet('Room "'+roomCode+'" (you are #'+mySlot+'): '+(n+1)+' player'+(n?'s':'')+extra);
+}
 function netSend(dt){
   if(!mySlot)return;sendT+=dt;if(sendT<0.066)return;sendT=0;
   const L=hands.find(h=>h.hand==='left')||hands[0],R=hands.find(h=>h.hand==='right')||hands[1];
-  const msg={h:r3([hp.x,hp.y,hp.z,camQ.x,camQ.y,camQ.z,camQ.w]),l:r3(L.pos.toArray()),r:r3(R.pos.toArray()),v:voice.on?1:0,c:playerColor,k:myHat,f:r3([L.ct,L.cg,R.ct,R.cg])};
+  const msg={h:r3([hp.x,hp.y,hp.z,camQ.x,camQ.y,camQ.z,camQ.w]),l:r3(L.pos.toArray()),r:r3(R.pos.toArray()),v:voice.on?1:0,c:playerColor,k:myHat,f:r3([L.ct,L.cg,R.ct,R.cg]),m:isMonster?1:0};
   for(const r of remotes.values())if(r.conn&&r.conn.open)try{r.conn.send(msg)}catch(e){}
 }
 function applyState(n,d){
@@ -374,7 +388,11 @@ function applyState(n,d){
     if(!r.c)r.c={h:r.t.h.clone(),q:r.t.q.clone(),l:r.t.l.clone(),r:r.t.r.clone(),f:[0,0,0,0],yaw:0};
     if(!r.a){r.mat=new THREE.MeshLambertMaterial({color:colorFor(n)});r.a=makeAvatar(scene,true,r.mat)}
   }
-  if(r.mat&&Number.isInteger(d.c)&&d.c>=0&&d.c<COLORS.length)r.mat.color.setHex(COLORS[d.c]);if(r.a&&Number.isInteger(d.k)&&d.k>=0&&d.k<6&&r.hat!==d.k){setHat(r.a,d.k);r.hat=d.k}r.v=d.v===1;maybeCall(n);
+  if(r.mat&&Number.isInteger(d.c)&&d.c>=0&&d.c<COLORS.length)r.mat.color.setHex(COLORS[d.c]);if(r.a&&Number.isInteger(d.k)&&d.k>=0&&d.k<6&&r.hat!==d.k){setHat(r.a,d.k);r.hat=d.k}r.v=d.v===1;
+  const wasM=r.isMonster;r.isMonster=d.m===1;if(wasM!==r.isMonster)status();
+  maybeCall(n);
+  // Hide normal primate only for the actual controlling monster player
+  if(r.a)r.a.visible=!(r.isMonster && getMonsterSlot()===n);
 }
 function endCall(r){
   if(r.call){try{r.call.close()}catch(e){}r.call=null}
@@ -576,6 +594,18 @@ ORDER.forEach((m,i)=>BTN.push({x:16+i*161,y:52,w:150,h:52,label:m[0].toUpperCase
 COLORS.forEach((c,i)=>BTN.push({x:16+i*60,y:150,w:56,h:50,color:'#'+c.toString(16).padStart(6,'0'),on:()=>playerColor===i,act:()=>setColor(i)}));
 BTN.push({x:16,y:328,w:234,h:52,label:()=>'Camera: '+VIEWS[viewMode],act:cycleView});
 BTN.push({x:262,y:328,w:234,h:52,label:()=>'Flashlight: '+(flashOn?'ON':'OFF'),on:()=>flashOn,act:toggleLight});
+BTN.push({x:16,y:378,w:480,h:36,label:()=>{
+  if(mode!=='horror')return 'Switch to Horror map first';
+  const ms=getMonsterSlot();
+  if(isMonster)return 'LEAVE MONSTER ROLE (you are hunter)';
+  if(ms)return 'Monster claimed by #'+ms;
+  return 'BECOME THE MONSTER (hunter)';
+},on:()=>isMonster,act:()=>{
+  if(mode!=='horror'){setMode('horror');}
+  if(isMonster){isMonster=false;}
+  else if(!hasPlayerMonster()){isMonster=true;}
+  status();redrawAll();
+},small:1});
 /* ---- Cosmetics ---- */
 const HATS=['None','Top Hat','Red Cap','Blue Top Hat','Golden Crown','Halo'];   // 4 and 5 are owner-only
 function buildHat(id){
@@ -751,7 +781,8 @@ function setMode(m){
   SUN.color.set(c.sun[0]);SUN.intensity=c.sun[1];
   SPAWN=c.spawn;rig.position.copy(SPAWN);rig.rotation.y=0;vel.set(0,0,0);hist.length=0;
   if(m==='horror'){resetMonster();age=0;grace=3}
-  redrawAll();
+  else isMonster=false;
+  status();redrawAll();
 }
 (()=>{
   const box=document.createElement('div');
@@ -771,27 +802,93 @@ function modeTick(dt){
   for(const h of hands){const b=h.on&&h.gp?h.gp.buttons:null;const tt=b&&b[0]?b[0].value:0,gg=b&&b[1]?b[1].value:0;h.ct+=(tt-h.ct)*fk;h.cg+=(gg-h.cg)*fk}
   consoleTick(dt);viewTick();
   flash=Math.max(0,flash-dt*1.5);fl.material.opacity=flash*0.7;fl.visible=flash>0.01;
-  if(mode!=='horror')return;
+  // Show/hide local primate avatar based on monster role
+  {
+    const showPrimate=!localControlsMonster();
+    if(avLocal.torso)avLocal.torso.visible=showPrimate;
+    if(avLocal.head)avLocal.head.visible=showPrimate&&viewMode>0;
+    if(avLocal.arms)avLocal.arms.forEach(a=>a.visible=showPrimate);
+    if(avLocal.hands)avLocal.hands.forEach(h=>h.visible=showPrimate);
+  }
+  if(mode!=='horror'){
+    mon.visible=false;
+    return;
+  }
+  mon.visible=true;
   age+=dt;mt+=dt;grace=Math.max(0,grace-dt);
   LAMPS.forEach((l,i)=>{l.intensity=1.3*(0.8+0.2*Math.sin(mt*3+i*2)-(Math.random()<0.02?0.8:0))});
-  let dx=hp.x-mon.position.x,dz=hp.z-mon.position.z;const dist=Math.hypot(dx,dz)||1;
-  const sp=(grace>0||ownerFreeze)?0:2.6+Math.min(2.2,age*0.015);
-  const ang=Math.atan2(dx,dz)+(stuck>0.4?side:0);
-  mon.position.x+=Math.sin(ang)*sp*dt;mon.position.z+=Math.cos(ang)*sp*dt;
-  let blocked=false;
-  for(let k=0;k<2;k++){
-    const c=probe(_w.set(mon.position.x,1,mon.position.z),0.55);
-    if(c){mon.position.x+=c.n.x*c.pen;mon.position.z+=c.n.z*c.pen;blocked=true}
+
+  const controlling=localControlsMonster();
+  const anyMonster=hasPlayerMonster();
+  let monPos=mon.position; // will be updated
+  let monYaw=mon.rotation.y;
+
+  if(controlling){
+    // Player is the monster: drive the mon model from local head/hands
+    mon.position.set(hp.x,0,hp.z);
+    _a.set(0,0,-1).applyQuaternion(camQ);_a.y=0;
+    monYaw=(_a.x*_a.x+_a.z*_a.z>0.04)?Math.atan2(-_a.x,-_a.z):rig.rotation.y;
+    mon.rotation.y=monYaw;
+    // Simple arm pose toward hands
+    const L=hands.find(h=>h.hand==='left')||hands[0],R=hands.find(h=>h.hand==='right')||hands[1];
+    [L,R].forEach((h,i)=>{
+      const arm=mArms[i];
+      _b.copy(h.pos).sub(mon.position).sub(new V3((i?1:-1)*0.75,1.9,0));
+      const len=Math.max(0.5,_b.length());
+      arm.scale.set(2.4,2.4,len*0.9);
+      arm.quaternion.setFromUnitVectors(_Z,_b.normalize());
+    });
+    // Legs walk cycle based on speed
+    const sw=Math.sin(mt*vel.length()*1.8)*0.45;
+    mLegs[0].rotation.x=Math.PI/2-sw;mLegs[1].rotation.x=Math.PI/2+sw;
+    monPos=mon.position;
+  }else if(anyMonster){
+    // A remote is the monster: place mon at their head position and face their look
+    const ms=getMonsterSlot();
+    const r=remotes.get(ms);
+    if(r&&r.c){
+      mon.position.set(r.c.h.x,0,r.c.h.z);
+      _a.set(0,0,-1).applyQuaternion(r.c.q);_a.y=0;
+      mon.rotation.y=(_a.x*_a.x+_a.z*_a.z>0.04)?Math.atan2(-_a.x,-_a.z):0;
+      // basic limb swing
+      const sw=Math.sin(mt*4)*0.4;
+      mArms[0].rotation.x=Math.PI/2+sw;mArms[1].rotation.x=Math.PI/2-sw;
+      mLegs[0].rotation.x=Math.PI/2-sw;mLegs[1].rotation.x=Math.PI/2+sw;
+      monPos=mon.position;
+    }
+  }else{
+    // Classic AI monster
+    let dx=hp.x-mon.position.x,dz=hp.z-mon.position.z;const dist=Math.hypot(dx,dz)||1;
+    const sp=(grace>0||ownerFreeze)?0:2.6+Math.min(2.2,age*0.015);
+    const ang=Math.atan2(dx,dz)+(stuck>0.4?side:0);
+    mon.position.x+=Math.sin(ang)*sp*dt;mon.position.z+=Math.cos(ang)*sp*dt;
+    let blocked=false;
+    for(let k=0;k<2;k++){
+      const c=probe(_w.set(mon.position.x,1,mon.position.z),0.55);
+      if(c){mon.position.x+=c.n.x*c.pen;mon.position.z+=c.n.z*c.pen;blocked=true}
+    }
+    stuck=blocked?stuck+dt:Math.max(0,stuck-dt);
+    if(stuck>1.2){side=-side;stuck=0.4}
+    mon.rotation.y=Math.atan2(dx,dz);
+    const sw=Math.sin(mt*sp*2.2)*0.5;
+    mArms[0].rotation.x=Math.PI/2+sw;mArms[1].rotation.x=Math.PI/2-sw;
+    mLegs[0].rotation.x=Math.PI/2-sw;mLegs[1].rotation.x=Math.PI/2+sw;
+    monPos=mon.position;
+    spot.intensity=dist<10?2.5*(0.5+0.5*Math.random()):2.5;
   }
-  stuck=blocked?stuck+dt:Math.max(0,stuck-dt);
-  if(stuck>1.2){side=-side;stuck=0.4}
-  mon.rotation.y=Math.atan2(dx,dz);
-  const sw=Math.sin(mt*sp*2.2)*0.5;
-  mArms[0].rotation.x=Math.PI/2+sw;mArms[1].rotation.x=Math.PI/2-sw;
-  mLegs[0].rotation.x=Math.PI/2-sw;mLegs[1].rotation.x=Math.PI/2+sw;
-  spot.intensity=dist<10?2.5*(0.5+0.5*Math.random()):2.5;      // flashlight stutters when it is close
-  if(grace<=0&&!ownerFreeze&&hp.y<3.4&&hp.distanceTo(_w.set(mon.position.x,1.5,mon.position.z))<1.0){
-    flash=1;rig.position.copy(SPAWN);vel.set(0,0,0);hist.length=0;resetMonster();grace=3;
+
+  // Catch check: only for non-monster local player. Monster or AI can catch you.
+  if(!localControlsMonster()&&grace<=0&&!ownerFreeze&&hp.y<3.4){
+    const catchDist=anyMonster?1.35:1.0; // slightly larger for player monster
+    if(hp.distanceTo(_w.set(monPos.x,1.5,monPos.z))<catchDist){
+      flash=1;rig.position.copy(SPAWN);vel.set(0,0,0);hist.length=0;
+      if(!anyMonster)resetMonster();
+      grace=3;
+    }
+  }
+  // Monster player gets a small speed boost feel via existing vel (optional extra)
+  if(controlling&&vel.length()>0.1){
+    // already using same locomotion; could multiply maxSpeed temporarily but leave as-is for balance
   }
 }
 
