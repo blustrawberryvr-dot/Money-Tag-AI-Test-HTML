@@ -33,7 +33,6 @@ input[type=range]{width:100%;margin:2px 0}
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-// Load PeerJS from the first CDN that answers (some networks and ad blockers block one of them)
 window.__peerReady=new Promise(res=>{
   const urls=['https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js','https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js','https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js','https://cdn.jsdelivr.net/npm/peerjs@1.5.2/dist/peerjs.min.js'];
   let i=0;(function next(){
@@ -97,7 +96,6 @@ function box(x,y,z,w,h,d,type='solid',color){
   m.position.set(x,y+h/2,z);scene.add(m);meshes.push(m);
   cols.push({min:new V3(x-w/2,y,z-d/2),max:new V3(x+w/2,y+h,z+d/2),type});
 }
-// Floor: grid texture so you can read speed and distance
 (()=>{
   const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');
   g.fillStyle='#1b242c';g.fillRect(0,0,128,128);g.strokeStyle='#2f4250';g.lineWidth=3;g.strokeRect(0,0,128,128);
@@ -107,14 +105,13 @@ function box(x,y,z,w,h,d,type='solid',color){
   cols.push({min:new V3(-40,-3,-40),max:new V3(40,0,40),type:'solid'});
 })();
 for(let i=0;i<12;i++){const a=i/12*Math.PI*2;box(Math.cos(a)*14,0,Math.sin(a)*14,1.2,4+(i%3)*2,1.2)}
-box(0,0,-12,10,8,0.6,'solid',0x5a4a40);            // climb wall (hold grip to stick)
-box(8,0,-4,3,1,3);box(11,0,-4,3,2,3);box(14,0,-4,3,3,3); // steps
-box(-8,0,2,10,0.4,5,'ice');                        // slippery slab: slide and keep momentum
-box(-8,0,-8,3,0.3,3,'bounce');box(0,0,8,3,0.3,3,'bounce'); // bounce pads
-box(0,3,6,6,0.2,0.2,'solid',0x8a6a40);             // monkey bar
+box(0,0,-12,10,8,0.6,'solid',0x5a4a40);
+box(8,0,-4,3,1,3);box(11,0,-4,3,2,3);box(14,0,-4,3,3,3);
+box(-8,0,2,10,0.4,5,'ice');
+box(-8,0,-8,3,0.3,3,'bounce');box(0,0,8,3,0.3,3,'bounce');
+box(0,3,6,6,0.2,0.2,'solid',0x8a6a40);
 box(0,0,-2,2,1.2,2);box(-4,0,-4,1,2.4,1);
 box(0,0,40,80,10,1,'solid',0x151c22);
-// North wall holds the mirror window (x -4..4, y 0.3..3.4). Collider is the full wall.
 const ZM=-39.5;
 cols.push({min:new V3(-40,0,-40.5),max:new V3(40,10,ZM),type:'solid'});
 function vis(x,y,z,w,h,d,c){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshLambertMaterial({color:c}));m.position.set(x,y+h/2,z);scene.add(m)}
@@ -123,16 +120,14 @@ vis(0,3.4,-39.4,8.4,0.2,0.2,0x7a6a4a);vis(0,0.1,-39.4,8.4,0.2,0.2,0x7a6a4a);vis(
 (()=>{const g=new THREE.Mesh(new THREE.PlaneGeometry(8,3.1),new THREE.MeshBasicMaterial({color:0xa8c8e0,transparent:true,opacity:0.07,depthWrite:false}));g.position.set(0,1.85,ZM+0.02);scene.add(g)})();
 box(-40,0,0,1,10,80,'solid',0x151c22);box(40,0,0,1,10,80,'solid',0x151c22);
 
-/* ---------- Player model + mirror ----------
-   The mirror is a window into a reflected copy of the level placed behind the north wall.
-   Both eyes see correct parallax, and it costs no extra render pass. */
+/* ---------- Player model + mirror ---------- */
 const mirrorRoot=new THREE.Group();mirrorRoot.position.z=2*ZM;mirrorRoot.scale.z=-1;scene.add(mirrorRoot);
 meshes.forEach(m=>mirrorRoot.add(m.clone()));
 const MT={red:new THREE.MeshLambertMaterial({color:0xc42a32}),face:new THREE.MeshLambertMaterial({color:0xd6d9db}),
   chest:new THREE.MeshLambertMaterial({color:0xb4b8ba}),dark:new THREE.MeshBasicMaterial({color:0x101114})};
 const SPH=new THREE.SphereGeometry(1,10,8);
 const FING=new THREE.CylinderGeometry(0.012,0.02,0.1,6);FING.rotateX(Math.PI/2);FING.translate(0,0,0.05);
-const ARM=new THREE.CylinderGeometry(0.06,0.085,1,8);ARM.rotateX(Math.PI/2);ARM.translate(0,0,0.5); // z 0..1, thick end at shoulder
+const ARM=new THREE.CylinderGeometry(0.06,0.085,1,8);ARM.rotateX(Math.PI/2);ARM.translate(0,0,0.5);
 function blob(p,m,x,y,z,sx,sy,sz){const b=new THREE.Mesh(SPH,m);b.position.set(x,y,z);b.scale.set(sx,sy,sz);p.add(b)}
 function makeAvatar(root,showHead,red){const R=red||MT.red;
   const a={torso:new THREE.Group(),head:new THREE.Group(),arms:[],hands:[],fingers:[]};
@@ -142,22 +137,21 @@ function makeAvatar(root,showHead,red){const R=red||MT.red;
   blob(a.head,MT.dark,0,-0.04,-0.17,0.025,0.015,0.01);
   a.head.visible=showHead;root.add(a.torso,a.head);
   for(let i=0;i<2;i++){
-    const arm=new THREE.Mesh(ARM,R);const hand=new THREE.Group(),fgs=[];blob(hand,R,0,0,0,0.06,0.035,0.06);for(let f=-1;f<=1;f++){const fg=new THREE.Group();fg.add(new THREE.Mesh(FING,R));blob(fg,MT.face,0,0,0.1,0.014,0.014,0.014);fg.position.set(f*0.035,0,0.045);fg.rotation.y=f*0.3;fg.rotation.x=0.15;hand.add(fg);fgs.push([fg,f])}  // 3 fingers
+    const arm=new THREE.Mesh(ARM,R);const hand=new THREE.Group(),fgs=[];blob(hand,R,0,0,0,0.06,0.035,0.06);for(let f=-1;f<=1;f++){const fg=new THREE.Group();fg.add(new THREE.Mesh(FING,R));blob(fg,MT.face,0,0,0.1,0.014,0.014,0.014);fg.position.set(f*0.035,0,0.045);fg.rotation.y=f*0.3;fg.rotation.x=0.15;hand.add(fg);fgs.push([fg,f])}
     a.arms.push(arm);a.hands.push(hand);a.fingers.push(fgs);root.add(arm,hand);
   }
   a.dispose=()=>root.remove(a.torso,a.head,...a.arms,...a.hands);
   return a;
 }
-const avLocal=makeAvatar(scene,false),avMirror=makeAvatar(mirrorRoot,true);   // you don't see your own head
+const avLocal=makeAvatar(scene,false),avMirror=makeAvatar(mirrorRoot,true);
 const camQ=new THREE.Quaternion(),_yq=new THREE.Quaternion(),_Y=new V3(0,1,0),_Z=new V3(0,0,1),_a=new V3(),_b=new V3();
-// Trigger curls the index finger, grip curls the other two (swap the test below to change which finger is "index")
 function curlFingers(fgs,side,ct,cg){for(const [fg,f] of fgs)fg.rotation.x=0.15+(f===-side?ct:cg)*1.5}
 function pose(a){
   a.head.position.copy(hp);a.head.quaternion.copy(camQ);
   a.torso.position.set(0,-0.42,0.06).applyQuaternion(_yq).add(hp);a.torso.quaternion.copy(_yq);
   hands.forEach((h,i)=>{
     const s=h.hand==='left'?-1:1;
-    _a.set(s*0.3,-0.3,0.04).applyQuaternion(_yq).add(hp);               // shoulder
+    _a.set(s*0.3,-0.3,0.04).applyQuaternion(_yq).add(hp);
     _b.copy(h.pos).sub(_a);const len=_b.length()||1e-3;
     const arm=a.arms[i];arm.position.copy(_a);arm.quaternion.setFromUnitVectors(_Z,_b.multiplyScalar(1/len));arm.scale.set(1,1,len);
     a.hands[i].position.copy(h.pos);a.hands[i].quaternion.copy(arm.quaternion);curlFingers(a.fingers[i],s,h.ct,h.cg);
@@ -183,21 +177,77 @@ function probe(p,r){
   return best;
 }
 
+/* ---------- Hit / impact sounds (procedural) ---------- */
+let audioCtx=null;
+function ensureAudio(){
+  if(audioCtx)return audioCtx;
+  const AC=window.AudioContext||window.webkitAudioContext;
+  if(!AC)return null;
+  audioCtx=new AC();
+  return audioCtx;
+}
+function playHit(kind='ground', strength=0.7){
+  const ctx=ensureAudio();
+  if(!ctx)return;
+  if(ctx.state==='suspended')ctx.resume().catch(()=>{});
+  const t=ctx.currentTime;
+  const o=ctx.createOscillator();
+  const g=ctx.createGain();
+  const f=ctx.createBiquadFilter();
+  f.type='lowpass';
+  if(kind==='ground'){
+    o.type='triangle';
+    o.frequency.setValueAtTime(90+Math.random()*40,t);
+    o.frequency.exponentialRampToValueAtTime(35,t+0.08);
+    f.frequency.setValueAtTime(400,t);
+    g.gain.setValueAtTime(0.0001,t);
+    g.gain.exponentialRampToValueAtTime(0.35*strength,t+0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001,t+0.14);
+  }else{
+    o.type='square';
+    o.frequency.setValueAtTime(180+Math.random()*80,t);
+    o.frequency.exponentialRampToValueAtTime(60,t+0.05);
+    f.frequency.setValueAtTime(900,t);
+    g.gain.setValueAtTime(0.0001,t);
+    g.gain.exponentialRampToValueAtTime(0.22*strength,t+0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001,t+0.09);
+  }
+  o.connect(f);f.connect(g);g.connect(ctx.destination);
+  o.start(t);o.stop(t+0.16);
+}
+function playScrape(strength=0.4){
+  const ctx=ensureAudio();
+  if(!ctx)return;
+  if(ctx.state==='suspended')ctx.resume().catch(()=>{});
+  const t=ctx.currentTime;
+  const o=ctx.createOscillator();
+  const g=ctx.createGain();
+  const f=ctx.createBiquadFilter();
+  f.type='bandpass';f.frequency.value=600;f.Q.value=0.8;
+  o.type='sawtooth';
+  o.frequency.setValueAtTime(120+Math.random()*60,t);
+  g.gain.setValueAtTime(0.0001,t);
+  g.gain.exponentialRampToValueAtTime(0.08*strength,t+0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001,t+0.07);
+  o.connect(f);f.connect(g);g.connect(ctx.destination);
+  o.start(t);o.stop(t+0.08);
+}
+
 /* ---------- Hands / controllers ---------- */
 const hands=[0,1].map(i=>{
   const ctrl=renderer.xr.getController(i);rig.add(ctrl);
   const mesh={visible:false};
-  const h={ctrl,mesh,pos:new V3(),prev:new V3(),init:false,on:false,gp:null,hand:i?'right':'left',touch:null,ct:0,cg:0};
+  const h={ctrl,mesh,pos:new V3(),prev:new V3(),init:false,on:false,gp:null,hand:i?'right':'left',touch:null,wasTouch:false,ct:0,cg:0,lastHit:0};
   ctrl.addEventListener('connected',e=>{h.on=true;h.init=false;h.gp=e.data.gamepad||null;if(e.data.handedness&&e.data.handedness!=='none')h.hand=e.data.handedness});
-  ctrl.addEventListener('disconnected',()=>{h.on=false;h.gp=null;h.mesh.visible=false});
+  ctrl.addEventListener('disconnected',()=>{h.on=false;h.gp=null;h.mesh.visible=false;h.wasTouch=false});
   return h;
 });
 
-/* ---------- Desktop test mode (no arm swinging; for checking maps and collisions) ---------- */
+/* ---------- Desktop test mode ---------- */
 let desk=false;const keys={};
 addEventListener('keydown',e=>{keys[e.code]=true});addEventListener('keyup',e=>{keys[e.code]=false});
-$('#desk').onclick=()=>{desk=true;renderer.domElement.requestPointerLock&&renderer.domElement.requestPointerLock()};
-renderer.domElement.addEventListener('click',()=>{if(desk&&renderer.domElement.requestPointerLock)renderer.domElement.requestPointerLock()});
+$('#desk').onclick=()=>{desk=true;ensureAudio()&&audioCtx.resume().catch(()=>{});renderer.domElement.requestPointerLock&&renderer.domElement.requestPointerLock()};
+renderer.domElement.addEventListener('click',()=>{ensureAudio()&&audioCtx.resume().catch(()=>{});if(desk&&renderer.domElement.requestPointerLock)renderer.domElement.requestPointerLock()});
 addEventListener('mousemove',e=>{
   if(!desk||document.pointerLockElement!==renderer.domElement)return;
   rig.rotation.y-=e.movementX*0.0022;
@@ -215,12 +265,11 @@ vrBtn.onclick=()=>{
     renderer.xr.setReferenceSpaceType('local-floor');renderer.xr.setSession(s);
   }).catch(e=>{vrBtn.textContent='Could not start VR: '+e.message});
 };
-renderer.xr.addEventListener('sessionstart',()=>{desk=false;$('#ui').style.display='none';camera.rotation.set(0,0,0)});
-renderer.xr.addEventListener('sessionend',()=>{$('#ui').style.display='';camera.position.set(0,1.6,0);camera.rotation.set(0,0,0);rig.rotation.set(0,0,0);hands.forEach(h=>{h.mesh.visible=false;h.init=false})});
+renderer.xr.addEventListener('sessionstart',()=>{desk=false;$('#ui').style.display='none';camera.rotation.set(0,0,0);ensureAudio()&&audioCtx.resume().catch(()=>{})});
+renderer.xr.addEventListener('sessionend',()=>{$('#ui').style.display='';camera.position.set(0,1.6,0);camera.rotation.set(0,0,0);rig.rotation.set(0,0,0);hands.forEach(h=>{h.mesh.visible=false;h.init=false;h.wasTouch=false})});
 
 /* ---------- Locomotion ---------- */
 const vel=new V3(),hist=[],shift=new V3(),hp=new V3();
-// True head pose from the tracked camera pose (ignores the third/front-person view offset)
 function headPos(v){return v.copy(camera.position).applyQuaternion(rig.quaternion).add(rig.position)}
 function headQuat(q){return q.copy(rig.quaternion).multiply(camera.quaternion)}
 const _d=new V3(),_w=new V3(),_s=new V3();
@@ -241,7 +290,7 @@ function step(dt){
 
   if(xr){
     const lh=hands.find(h=>h.hand==='left');
-    if(lh&&lh.gp&&lh.gp.buttons[4]){const p=lh.gp.buttons[4].pressed;if(p&&!mlatch)toggleMute();mlatch=p}   // X button = mute
+    if(lh&&lh.gp&&lh.gp.buttons[4]){const p=lh.gp.buttons[4].pressed;if(p&&!mlatch)toggleMute();mlatch=p}
     const rh=hands.find(h=>h.hand==='right');
     if(rh&&rh.gp&&rh.gp.axes.length>=4){
       const x=rh.gp.axes[2];
@@ -249,35 +298,50 @@ function step(dt){
     }
     for(const h of hands){
       h.touch=null;
-      if(!h.on){continue}
+      if(!h.on){h.wasTouch=false;continue}
       const local=h.ctrl.position;
       if(!h.init){h.prev.copy(local);h.init=true}
-      _d.copy(local).sub(h.prev).applyQuaternion(rig.quaternion);   // tracked hand motion this frame (world axes)
+      _d.copy(local).sub(h.prev).applyQuaternion(rig.quaternion);
       h.prev.copy(local);
       const grip=!!(h.gp&&h.gp.buttons[1]&&h.gp.buttons[1].pressed);
       const c=probe(rig.localToWorld(_w.copy(local)),S.handR);
-      if(!c)continue;
-      if(c.box.type==='bounce'){bounce(c.n);rig.position.addScaledVector(c.n,c.pen);bounced=true;continue}
-      if(grip||c.n.dot(_d)<=0.002){                                    // pushing into/along a surface (or gripping it)
+      if(!c){h.wasTouch=false;continue}
+      if(c.box.type==='bounce'){bounce(c.n);rig.position.addScaledVector(c.n,c.pen);bounced=true;h.wasTouch=false;continue}
+      if(grip||c.n.dot(_d)<=0.002){
         h.touch=c;contact=true;if(grip)gripHeld=true;if(c.n.y>0.6)standing=true;
-        _s.copy(_d).multiplyScalar(-S.speed);                          // body moves opposite to the hand
-        if(c.box.type==='ice'&&!grip){const k=_s.dot(c.n);_s.copy(c.n).multiplyScalar(k)} // no friction on ice
+        _s.copy(_d).multiplyScalar(-S.speed);
+        if(c.box.type==='ice'&&!grip){const k=_s.dot(c.n);_s.copy(c.n).multiplyScalar(k)}
         shift.add(_s);
+
+        // Hit sound when the hand first touches a surface
+        if(!h.wasTouch){
+          const now=performance.now();
+          if(now-h.lastHit>90){
+            const isGround=c.n.y>0.55;
+            const speed=_d.length();
+            const strength=Math.min(1.2,0.45+speed*8);
+            playHit(isGround?'ground':'wall',strength);
+            h.lastHit=now;
+          }
+        }
+        h.wasTouch=true;
+      }else{
+        h.wasTouch=false;
       }
     }
   }
 
   if(contact){
     rig.position.add(shift);
-    if(!gripHeld&&!standing)rig.position.y-=S.gravity*dt*dt*10;   // only walls slip; floors never do
+    if(!gripHeld&&!standing)rig.position.y-=S.gravity*dt*dt*10;
     for(const h of hands){
       if(!h.touch)continue;
       const c=probe(rig.localToWorld(_w.copy(h.ctrl.position)),S.handR);
-      if(c)rig.position.addScaledVector(c.n,c.pen);                    // keep the hand outside the surface
+      if(c)rig.position.addScaledVector(c.n,c.pen);
     }
     vel.copy(shift).divideScalar(dt);hist.push(vel.clone());if(hist.length>6)hist.shift();
   }else{
-    if(was&&!bounced){                                                 // let go: launch with averaged recent push velocity
+    if(was&&!bounced){
       vel.set(0,0,0);hist.forEach(v=>vel.add(v));
       if(hist.length)vel.divideScalar(hist.length);
       vel.multiplyScalar(S.boost);hist.length=0;
@@ -295,7 +359,6 @@ function step(dt){
   }
   was=contact;
 
-  // Body: three spheres under the head so you can't fall through floors or walk through walls
   headPos(hp);grounded=false;let floorFric=false;
   for(const o of (xr?OFF_XR:OFF_DESK)){
     _w.set(hp.x,hp.y+o,hp.z);
@@ -305,11 +368,9 @@ function step(dt){
     rig.position.addScaledVector(c.n,c.pen);hp.addScaledVector(c.n,c.pen);
     if(c.n.y>0.6){grounded=true;if(c.box.type!=='ice')floorFric=true}
   }
-  // Ground friction: stops the endless slide along floors (ice is exempt on purpose)
   if(xr&&floorFric&&!contact){const f=Math.exp(-10*dt);vel.x*=f;vel.z*=f;if(vel.x*vel.x+vel.z*vel.z<0.01){vel.x=0;vel.z=0}}
   if(rig.position.y<-20){rig.position.copy(SPAWN);vel.set(0,0,0)}
 
-  // Player model: hands rest on the surfaces they touch; arms stretch from the shoulders
   headQuat(camQ);_a.set(0,0,-1).applyQuaternion(camQ);
   const yaw=(_a.x*_a.x+_a.z*_a.z>0.04)?Math.atan2(-_a.x,-_a.z):rig.rotation.y;
   _yq.setFromAxisAngle(_Y,yaw);
@@ -320,12 +381,10 @@ function step(dt){
   modeTick(dt);pose(avLocal);pose(avMirror);updateRemotes(dt);updateListener();netSend(dt);
 }
 
-/* ---------- Multiplayer + proximity voice: PeerJS (WebRTC), no server of your own ----------
-   Each room has 8 slots with fixed ids "primatedark-<room>-<n>". You claim the first free slot, then
-   connect to every higher slot. Data channels carry poses; media calls carry voice. */
+/* ---------- Multiplayer + proximity voice ---------- */
 const remotes=new Map(),voice={on:false,ctx:null,stream:null,out:null,muted:false};
 let peer=null,mySlot=0,roomCode='public',sendT=0,mlatch=false,vtxt='',scanTimer=0,retryT=0,openT=0;const tried={},MAXS=8;
-let isMonster=false; // local player claims the monster role (hunter)
+let isMonster=false;
 function getMonsterSlot(){
   let best=0;
   if(isMonster&&mySlot)best=mySlot;
@@ -391,7 +450,6 @@ function applyState(n,d){
   if(r.mat&&Number.isInteger(d.c)&&d.c>=0&&d.c<COLORS.length)r.mat.color.setHex(COLORS[d.c]);if(r.a&&Number.isInteger(d.k)&&d.k>=0&&d.k<6&&r.hat!==d.k){setHat(r.a,d.k);r.hat=d.k}r.v=d.v===1;
   const wasM=r.isMonster;r.isMonster=d.m===1;if(wasM!==r.isMonster)status();
   maybeCall(n);
-  // Hide normal primate only for the actual controlling monster player
   if(r.a)r.a.visible=!(r.isMonster && getMonsterSlot()===n);
 }
 function endCall(r){
@@ -409,7 +467,7 @@ function setupConn(n,c){
   c.on('close',()=>{if(r.conn===c)dropRemote(n)});
   c.on('error',()=>{if(r.conn===c)dropRemote(n)});
 }
-function scanSlots(){   // lower slots dial higher ones; retry a missing slot every 8 s
+function scanSlots(){
   if(!peer||!mySlot)return;const now=Date.now();
   for(let n=mySlot+1;n<=MAXS;n++){
     const r=remotes.get(n);if(r&&r.conn)continue;
@@ -457,7 +515,6 @@ async function joinRoom(raw){
   }
   setNet('Joining "'+roomCode+'"...');claimSlot(1);
 }
-/* Voice */
 function toggleMute(){
   if(!voice.stream)return;voice.muted=!voice.muted;
   voice.stream.getAudioTracks().forEach(t=>t.enabled=!voice.muted);
@@ -465,7 +522,7 @@ function toggleMute(){
 }
 function attach(r,stream){
   endCall({call:null,au:r.au,pan:r.pan});
-  const au=new Audio();au.srcObject=stream;au.muted=true;au.play().catch(()=>{});   // Chrome only flows remote audio once an element holds it
+  const au=new Audio();au.srcObject=stream;au.muted=true;au.play().catch(()=>{});
   const pan=voice.ctx.createPanner();pan.panningModel='HRTF';pan.distanceModel='inverse';pan.refDistance=1.5;pan.rolloffFactor=1.2;pan.maxDistance=80;
   voice.ctx.createMediaStreamSource(stream).connect(pan);pan.connect(voice.ctx.destination);r.pan=pan;r.au=au;
 }
@@ -526,14 +583,14 @@ const FG=new THREE.Group();FG.visible=false;scene.add(FG);
   const leaf=new THREE.MeshLambertMaterial({color:0x2f6b3a}),cone=new THREE.ConeGeometry(3,5,7);
   for(let i=0;i<46;i++){
     const x=rnd()*72-36,z=rnd()*72-36;
-    if(z>28&&Math.abs(x)<7)continue;                                  // keep the spawn clear
+    if(z>28&&Math.abs(x)<7)continue;
     const h=6+rnd()*3;
-    mk(FG,L,cx+x,0,z,0.9,h,0.9,0x5b3b22);                            // climbable trunk
+    mk(FG,L,cx+x,0,z,0.9,h,0.9,0x5b3b22);
     [[h-2.5,1],[h-0.5,0.7]].forEach(([y,s])=>{const c=new THREE.Mesh(cone,leaf);c.scale.setScalar(s);c.position.set(cx+x,y+2,z);FG.add(c)});
-    if(rnd()<0.6)mk(FG,L,cx+x+1.7,2.5+rnd()*3,z,3,0.25,0.25,0x6b4a2c);   // branch to grab
+    if(rnd()<0.6)mk(FG,L,cx+x+1.7,2.5+rnd()*3,z,3,0.25,0.25,0x6b4a2c);
   }
-  for(let i=0;i<8;i++)mk(FG,L,cx+rnd()*60-30,0,rnd()*50-25,4,0.7,0.7,0x4a3322);   // logs
-  for(let i=0;i<8;i++)mk(FG,L,cx+rnd()*60-30,0,rnd()*50-25,1.6,1.2+rnd(),1.6,0x6a6f72);   // rocks
+  for(let i=0;i<8;i++)mk(FG,L,cx+rnd()*60-30,0,rnd()*50-25,4,0.7,0.7,0x4a3322);
+  for(let i=0;i<8;i++)mk(FG,L,cx+rnd()*60-30,0,rnd()*50-25,1.6,1.2+rnd(),1.6,0x6a6f72);
 })();
 
 /* ---- Horror ---- */
@@ -544,12 +601,12 @@ const LAMPS=[];
   arenaShell(HG,L,cx,0x120d0d,0x201a1a);
   for(let i=0;i<22;i++){
     const hz=rnd()<0.5,x=rnd()*60-30,z=rnd()*50-25;
-    mk(HG,L,cx+x,0,z,hz?6+rnd()*6:0.7,3.5+rnd()*2,hz?0.7:6+rnd()*6,0x2b2321);   // walls
+    mk(HG,L,cx+x,0,z,hz?6+rnd()*6:0.7,3.5+rnd()*2,hz?0.7:6+rnd()*6,0x2b2321);
   }
-  for(let i=0;i<10;i++)mk(HG,L,cx+rnd()*64-32,0,rnd()*56-28,1,5,1,0x332a26);        // pillars
-  for(let i=0;i<8;i++)mk(HG,L,cx+rnd()*60-30,0,rnd()*50-25,2,1.5,2,0x3a2f2a);       // crates
-  [[-20,-20],[18,-8],[0,20]].forEach(([x,z])=>{mk(HG,L,cx+x,4.5,z,5,0.3,5,0x3a2f2a);mk(HG,L,cx+x+3,0,z,1,5,1,0x332a26)}); // high perches
-  for(let k=0;k<6;k++){                                                              // red lamp posts
+  for(let i=0;i<10;i++)mk(HG,L,cx+rnd()*64-32,0,rnd()*56-28,1,5,1,0x332a26);
+  for(let i=0;i<8;i++)mk(HG,L,cx+rnd()*60-30,0,rnd()*50-25,2,1.5,2,0x3a2f2a);
+  [[-20,-20],[18,-8],[0,20]].forEach(([x,z])=>{mk(HG,L,cx+x,4.5,z,5,0.3,5,0x3a2f2a);mk(HG,L,cx+x+3,0,z,1,5,1,0x332a26)});
+  for(let k=0;k<6;k++){
     const x=cx+(k%3-1)*22,z=k<3?-18:12;
     mk(HG,L,x,0,z,0.4,4,0.4,0x1a1414);
     mk(HG,L,x,4,z,0.5,0.5,0.5,0xff1a1a,false,true);
@@ -567,7 +624,7 @@ const mLight=new THREE.PointLight(0xff2010,1.4,9,2);mLight.position.set(0,2.3,0.
 HG.add(mon);
 function resetMonster(){mon.position.set(-400+(rnd()*20-10),0,-30)}resetMonster();
 
-/* ---- Flashlight on the camera + red damage flash ---- */
+/* ---- Flashlight + damage flash ---- */
 const spot=new THREE.SpotLight(0xfff0d0,2.5,45,0.45,0.5,1);
 spot.position.set(0,0,0);spot.target.position.set(0,0,-1);spot.visible=false;camera.add(spot);camera.add(spot.target);
 const fl=new THREE.Mesh(new THREE.PlaneGeometry(3,3),new THREE.MeshBasicMaterial({color:0xaa0000,transparent:true,opacity:0,depthTest:false,depthWrite:false}));
@@ -579,11 +636,11 @@ const VIEWS=['First person','Third person','Front view'];
 let viewMode=0,flashOn=false,playerColor=0,bLatch=false,tapCD=0,myHat=0,owner=false,ownerFreeze=false,ownerMoon=false,moonPrev=9.8,savedHat=0;
 try{const sv=JSON.parse(localStorage.getItem('pd_player')||'{}');if(Number.isInteger(sv.c)&&sv.c>=0&&sv.c<COLORS.length)playerColor=sv.c;if(Number.isInteger(sv.k)&&sv.k>=0&&sv.k<6)savedHat=sv.k}catch(e){}
 MT.red.color.setHex(COLORS[playerColor]);
-if(savedHat>=1&&savedHat<=3)myHat=savedHat;   // owner hats come back only after the owner code is verified
+if(savedHat>=1&&savedHat<=3)myHat=savedHat;
 function setColor(i){playerColor=i;MT.red.color.setHex(COLORS[i]);savePlayer();redrawAll()}
 function cycleView(){viewMode=(viewMode+1)%3;avLocal.head.visible=viewMode>0;redrawAll()}
 function toggleLight(){flashOn=!flashOn;spot.visible=flashOn;redrawAll()}
-addEventListener('keydown',e=>{            // desktop test shortcuts
+addEventListener('keydown',e=>{
   if(!desk)return;
   if(e.code==='Digit1')setMode('arena');if(e.code==='Digit2')setMode('forest');if(e.code==='Digit3')setMode('horror');
   if(e.code==='KeyC')setColor((playerColor+1)%COLORS.length);if(e.code==='KeyV')cycleView();if(e.code==='KeyF')toggleLight();
@@ -606,8 +663,9 @@ BTN.push({x:16,y:378,w:480,h:36,label:()=>{
   else if(!hasPlayerMonster()){isMonster=true;}
   status();redrawAll();
 },small:1});
+
 /* ---- Cosmetics ---- */
-const HATS=['None','Top Hat','Red Cap','Blue Top Hat','Golden Crown','Halo'];   // 4 and 5 are owner-only
+const HATS=['None','Top Hat','Red Cap','Blue Top Hat','Golden Crown','Halo'];
 function buildHat(id){
   const g=new THREE.Group(),L=c=>new THREE.MeshLambertMaterial({color:c});
   const cyl=(rt,rb,h,m,y)=>{const x=new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,16),m);x.position.y=y;g.add(x)};
@@ -625,7 +683,7 @@ function setMyHat(id){if(id>=4&&!owner)return;myHat=id;setHat(avLocal,id);setHat
 setHat(avLocal,myHat);setHat(avMirror,myHat);
 HATS.slice(0,4).forEach((n,i)=>BTN.push({x:16+i*124,y:242,w:116,h:50,label:n,small:1,on:()=>myHat===i,act:()=>setMyHat(i)}));
 
-/* ---- Owner check: only a salted PBKDF2 hash of the code is stored here, never the code itself ---- */
+/* ---- Owner check ---- */
 const OWN_SALT='6d84c2966e365ad16796986d9d80b1f0',OWN_HASH='6e11be3b4df29aaf17e1156abfa38331f4c25b70ddb6843a506fbf6d6736be41',OWN_ITER=300000;
 const hexToBytes=h=>Uint8Array.from(h.match(/../g),b=>parseInt(b,16));
 async function ownerCheck(pw){
@@ -711,7 +769,7 @@ function makeConsole(G,list,wx,wz){
   list.push({min:new V3(wx-0.25,0,wz-0.9),max:new V3(wx+0.25,1,wz+0.9),type:'solid'});
   return {x:wx,z:wz,ry,g:cv.getContext('2d'),tex};
 }
-function makeVent(G,list,wx,wz){      // wall vent + keypad, faces +x
+function makeVent(G,list,wx,wz){
   const ry=Math.PI/2,C=new THREE.Group();C.position.set(wx,0,wz);C.rotation.y=ry;G.add(C);
   const cv=document.createElement('canvas');cv.width=cv.height=400;
   const tex=new THREE.CanvasTexture(cv);
@@ -760,7 +818,6 @@ function consoleTick(dt){
   else if(v&&touchPanel(v,ventButtons(),1,1,1.45,400,400))hitBtn=true;
   if(hitBtn){tapCD=0.5;redrawAll()}
 }
-/* Camera views: first person, third person (behind) and front view (in front, looking back at you) */
 const _f=new V3(0,0,-1),lastF=new V3(0,0,-1);
 function viewTick(){
   if(viewMode===0){viewOff.position.set(0,0,0);viewOff.rotation.y=0;return}
@@ -795,14 +852,13 @@ function setMode(m){
 /* ---- Per-frame update ---- */
 function modeTick(dt){
   const rb=hands.find(h=>h.hand==='right');
-  if(renderer.xr.isPresenting&&rb&&rb.gp&&rb.gp.buttons[5]){          // B button on the right Quest controller
+  if(renderer.xr.isPresenting&&rb&&rb.gp&&rb.gp.buttons[5]){
     const p=rb.gp.buttons[5].pressed;if(p&&!bLatch)cycleView();bLatch=p;
   }
-  const fk=Math.min(1,dt*20);               // finger curl follows trigger (button 0) and grip (button 1)
+  const fk=Math.min(1,dt*20);
   for(const h of hands){const b=h.on&&h.gp?h.gp.buttons:null;const tt=b&&b[0]?b[0].value:0,gg=b&&b[1]?b[1].value:0;h.ct+=(tt-h.ct)*fk;h.cg+=(gg-h.cg)*fk}
   consoleTick(dt);viewTick();
   flash=Math.max(0,flash-dt*1.5);fl.material.opacity=flash*0.7;fl.visible=flash>0.01;
-  // Show/hide local primate avatar based on monster role
   {
     const showPrimate=!localControlsMonster();
     if(avLocal.torso)avLocal.torso.visible=showPrimate;
@@ -820,16 +876,12 @@ function modeTick(dt){
 
   const controlling=localControlsMonster();
   const anyMonster=hasPlayerMonster();
-  let monPos=mon.position; // will be updated
-  let monYaw=mon.rotation.y;
+  let monPos=mon.position;
 
   if(controlling){
-    // Player is the monster: drive the mon model from local head/hands
     mon.position.set(hp.x,0,hp.z);
     _a.set(0,0,-1).applyQuaternion(camQ);_a.y=0;
-    monYaw=(_a.x*_a.x+_a.z*_a.z>0.04)?Math.atan2(-_a.x,-_a.z):rig.rotation.y;
-    mon.rotation.y=monYaw;
-    // Simple arm pose toward hands
+    mon.rotation.y=(_a.x*_a.x+_a.z*_a.z>0.04)?Math.atan2(-_a.x,-_a.z):rig.rotation.y;
     const L=hands.find(h=>h.hand==='left')||hands[0],R=hands.find(h=>h.hand==='right')||hands[1];
     [L,R].forEach((h,i)=>{
       const arm=mArms[i];
@@ -838,26 +890,22 @@ function modeTick(dt){
       arm.scale.set(2.4,2.4,len*0.9);
       arm.quaternion.setFromUnitVectors(_Z,_b.normalize());
     });
-    // Legs walk cycle based on speed
     const sw=Math.sin(mt*vel.length()*1.8)*0.45;
     mLegs[0].rotation.x=Math.PI/2-sw;mLegs[1].rotation.x=Math.PI/2+sw;
     monPos=mon.position;
   }else if(anyMonster){
-    // A remote is the monster: place mon at their head position and face their look
     const ms=getMonsterSlot();
     const r=remotes.get(ms);
     if(r&&r.c){
       mon.position.set(r.c.h.x,0,r.c.h.z);
       _a.set(0,0,-1).applyQuaternion(r.c.q);_a.y=0;
       mon.rotation.y=(_a.x*_a.x+_a.z*_a.z>0.04)?Math.atan2(-_a.x,-_a.z):0;
-      // basic limb swing
       const sw=Math.sin(mt*4)*0.4;
       mArms[0].rotation.x=Math.PI/2+sw;mArms[1].rotation.x=Math.PI/2-sw;
       mLegs[0].rotation.x=Math.PI/2-sw;mLegs[1].rotation.x=Math.PI/2+sw;
       monPos=mon.position;
     }
   }else{
-    // Classic AI monster
     let dx=hp.x-mon.position.x,dz=hp.z-mon.position.z;const dist=Math.hypot(dx,dz)||1;
     const sp=(grace>0||ownerFreeze)?0:2.6+Math.min(2.2,age*0.015);
     const ang=Math.atan2(dx,dz)+(stuck>0.4?side:0);
@@ -877,18 +925,13 @@ function modeTick(dt){
     spot.intensity=dist<10?2.5*(0.5+0.5*Math.random()):2.5;
   }
 
-  // Catch check: only for non-monster local player. Monster or AI can catch you.
   if(!localControlsMonster()&&grace<=0&&!ownerFreeze&&hp.y<3.4){
-    const catchDist=anyMonster?1.35:1.0; // slightly larger for player monster
+    const catchDist=anyMonster?1.35:1.0;
     if(hp.distanceTo(_w.set(monPos.x,1.5,monPos.z))<catchDist){
       flash=1;rig.position.copy(SPAWN);vel.set(0,0,0);hist.length=0;
       if(!anyMonster)resetMonster();
       grace=3;
     }
-  }
-  // Monster player gets a small speed boost feel via existing vel (optional extra)
-  if(controlling&&vel.length()>0.1){
-    // already using same locomotion; could multiply maxSpeed temporarily but leave as-is for balance
   }
 }
 
