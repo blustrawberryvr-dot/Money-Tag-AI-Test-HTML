@@ -724,7 +724,7 @@ setHat(avLocal,myHat);setHat(avMirror,myHat);
 HATS.slice(0,4).forEach((n,i)=>BTN.push({x:16+i*124,y:242,w:116,h:50,label:n,small:1,on:()=>myHat===i,act:()=>setMyHat(i)}));
 
 /* ---- Owner check: only a salted PBKDF2 hash of the code is stored here, never the code itself ---- */
-const OWN_SALT='6d84c2966e365ad16796986d9d80b1f0',OWN_HASH='6e11be3b4df29aaf17e1156abfa38331f4c25b70ddb6843a506fbf6d6736be41',OWN_ITER=300000;
+const OWN_SALT='0f34ec901e76aa2620eb27e6d9876f7e',OWN_HASH='750bd240e7f2994e2fa544fddbf06ca5d5fc9cd90d7d707f7895e073b83d0b57',OWN_ITER=300000;
 const hexToBytes=h=>Uint8Array.from(h.match(/../g),b=>parseInt(b,16));
 async function ownerCheck(pw){
   try{
